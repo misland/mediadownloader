@@ -4,8 +4,6 @@
 
 基于 C++17 + wxWidgets 3.2（静态链接）+ CMake；探测与下载通过子进程调用 yt-dlp，音视频合并与后处理交给 FFmpeg。
 
-> **English:** MediaDownloader is a lightweight Windows desktop downloader for video and audio. Direct media links (`.mp4`, `.m3u8`, `.mp3`, …) download immediately; normal web pages are probed with yt-dlp first so you can pick a resolution and subtitles. The UI is available in Simplified Chinese and English.
-
 当前版本：**v0.0.1**（Windows x64）
 
 ## 功能
@@ -21,18 +19,6 @@
 - **字幕独立成阶段**：字幕失败只记为警告，任务显示“下载成功（有警告）”，已下载的视频文件保留。
 - **不覆盖已有文件**：同名文件自动使用 `-1`、`-2` 等序号。
 - **取消与超时**：可取消选中任务；30 秒无输出/无进展自动终止，并清理 `.part` / `.ytdl` 临时文件；Windows Job Object 会连同 yt-dlp 派生的 FFmpeg 子进程一起结束。
-
-### 网络
-
-- **代理**：在 `config.ini` 中配置代理主机与端口，默认 `127.0.0.1:10808`；主机留空或端口为 0 表示直连。
-- **Cookie**：`cookies_from_browser` 支持 `auto`（先不带 Cookie 探测，失败后改用 Chrome Cookie）、`none`、`chrome`、`edge`、`file:C:\path\cookies.txt`。读取浏览器 Cookie 需要该浏览器完全退出。
-
-### 界面
-
-- **晴空蓝浅色主题**：白色圆角卡片、浅蓝圆角输入框、蓝→青渐变主按钮；自绘任务列表带进度条、悬停与选中高亮。
-- **中英文即时切换**：“语言 / Language”菜单切换后立即生效并记忆，无需重启。
-- **错误文本不乱码**：yt-dlp / FFmpeg 的输出按 UTF-8 处理，并兼容 Windows 本地代码页（如 GBK），中文系统报错也能完整显示。
-- **应用图标**：内嵌 16–256 px 多尺寸，窗口、任务栏与资源管理器保持一致。
 
 ## 快速开始
 
