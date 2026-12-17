@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MediaDownloader 界面设计稿（两版）</title>
+<style>
+/* ===== 基础 ===== */
+:root {
+  --font: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  background: #F3F5FA;
+  color: #1F2937;
+  -webkit-font-smoothing: antialiased;
+}
+.topbar {
+  position: sticky; top: 0; z-index: 30;
+  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  padding: 14px 28px;
+  background: rgba(255,255,255,.88);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid #E4E8F1;
+}
+.topbar h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: .2px; }
+.topbar .sub { font-size: 12.5px; color: #6B7280; }
+.tabs { display: flex; gap: 8px; margin-left: auto; }
+.tab {
+  border: 1px solid #E1E6F0; background: #fff; color: #4B5563;
+  font: inherit; font-size: 13px; font-weight: 600;
+  padding: 7px 16px; border-radius: 999px; cursor: pointer;
+}
+.tab.on { background: #111827; border-color: #111827; color: #fff; }
+
+.wrap { max-width: 1180px; margin: 0 auto; padding: 24px 24px 60px; }
+.note {
+  background: #fff; border: 1px solid #E4E8F1; border-radius: 14px;
+  padding: 14px 18px; font-size: 13.5px; line-height: 1.7; color: #4B5563;
+  margin-bottom: 26px;
+}
+.note b { color: #111827; }
+
+.theme { margin-bottom: 46px; }
+.theme-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin: 0 0 6px; }
+.theme-head h2 { margin: 0; font-size: 20px; font-weight: 700; }
+.badge {
+  font-size: 12px; font-weight: 700; padding: 4px 11px; border-radius: 999px;
+  background: var(--chip); color: var(--accent-strong);
+}
+.theme-desc { margin: 0 0 16px; font-size: 13.5px; color: #5B6475; line-height: 1.7; }
+.stage { display: flex; flex-direction: column; gap: 22px; align-items: flex-start; }
+
+/* ===== 主题变量 ===== */
+.theme-a {
+  --page: linear-gradient(180deg,#EAF2FF 0%,#F6FAFF 100%);
+  --win-bg: #FFFFFF;
+  --title-bg: linear-gradient(90deg,#F1F6FF 0%,#E4F4FF 100%);
+  --title-fg: #24406B;
+  --menu-fg: #4A6FA5;
+  --card-bg: #FFFFFF;
+  --card-border: #E3ECFB;
+  --card-shadow: 0 8px 22px rgba(59,130,246,.09);
+  --label-fg: #64748B;
+  --input-bg: #F6F9FF;
+  --input-border: #D8E4FA;
+  --input-focus: #3B82F6;
+  --primary-bg: linear-gradient(90deg,#3B82F6 0%,#22D3EE 100%);
+  --primary-fg: #FFFFFF;
+  --primary-shadow: 0 6px 14px rgba(59,130,246,.28);
+  --ghost-bg: #EEF4FF;
+  --ghost-fg: #2563EB;
+  --ghost-border: #D5E3FD;
+  --accent: #2563EB;
+  --accent-strong: #1D4ED8;
+  --chip: #E6F0FF;
+  --th-bg: #F3F8FF;
+  --th-fg: #5B7AA8;
+  --row-hover: #F7FAFF;
+  --row-new: #F2F8FF;
+  --track: #E8F0FE;
+  --fill: linear-gradient(90deg,#3B82F6 0%,#22D3EE 100%);
+  --ok-fg: #111827;
+  --fail-fg: #E5484D;
+  --fail-bg: transparent;
+  --run-bg: transparent;
+  --ok-bg: transparent;
+  --statusbar-bg: #F3F8FF;
+  --statusbar-fg: #6B7F9E;
+  --dialog-note: #7A8CA8;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --btn-radius: 10px;
+  --input-h: 36px;
+  --gap: 10px;
+}
+.theme-b {
+  --page: linear-gradient(180deg,#FFF4EA 0%,#FFFCF7 100%);
+  --win-bg: #FFFFFF;
+  --title-bg: linear-gradient(90deg,#FFF1E4 0%,#FFE7D2 100%);
+  --title-fg: #8A4B2A;
+  --menu-fg: #B46A3C;
+  --card-bg: #FFFFFF;
+  --card-border: #FFE4D0;
+  --card-shadow: 0 8px 22px rgba(255,122,89,.11);
+  --label-fg: #8C6B55;
+  --input-bg: #FFFAF6;
+  --input-border: #FBDCC8;
+  --input-focus: #FF7A59;
+  --primary-bg: linear-gradient(90deg,#FF7A59 0%,#FFB23F 100%);
+  --primary-fg: #FFFFFF;
+  --primary-shadow: 0 6px 14px rgba(255,122,89,.30);
+  --ghost-bg: #FFF1E8;
+  --ghost-fg: #E8590C;
+  --ghost-border: #FFD9BF;
+  --accent: #E8590C;
+  --accent-strong: #C2410C;
+  --chip: #FFEEDD;
+  --th-bg: #FFF5EC;
+  --th-fg: #A9714B;
+  --row-hover: #FFF9F4;
+  --row-new: #FFF4EA;
+  --track: #FFEEDD;
+  --fill: linear-gradient(90deg,#FF7A59 0%,#FFC24D 100%);
+  --ok-fg: #111827;
+  --fail-fg: #D92D20;
+  --fail-bg: #FFECEC;
+  --run-bg: #FFF1E8;
+  --ok-bg: #F5F6F8;
+  --statusbar-bg: #FFF5EC;
+  --statusbar-fg: #9A7A63;
+  --dialog-note: #A98971;
+  --radius: 14px;
+  --radius-lg: 18px;
+  --btn-radius: 999px;
+  --input-h: 38px;
+  --gap: 12px;
+}
+
+/* ===== 窗口 ===== */
+.canvas {
+  width: 100%; padding: 26px; border-radius: 20px; background: var(--page);
+  border: 1px solid rgba(0,0,0,.04);
+}
+.win {
+  width: 100%; max-width: 1060px; margin: 0 auto;
+  background: var(--win-bg); border-radius: var(--radius-lg);
+  box-shadow: 0 18px 44px rgba(15,23,42,.12);
+  overflow: hidden; border: 1px solid var(--card-border);
+}
+.titlebar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 14px; background: var(--title-bg); color: var(--title-fg);
+}
+.titlebar .logo { width: 20px; height: 20px; flex: none; }
+.titlebar .title { font-size: 13px; font-weight: 600; }
+.titlebar .winbtns { margin-left: auto; display: flex; gap: 14px; font-size: 13px; opacity: .55; }
+.menubar {
+  padding: 7px 16px; font-size: 12.5px; color: var(--menu-fg);
+  border-bottom: 1px solid var(--card-border); background: var(--win-bg);
+}
+.body { padding: 16px; display: flex; flex-direction: column; gap: var(--gap); }
+.card {
+  background: var(--card-bg); border: 1px solid var(--card-border);
+  border-radius: var(--radius-lg); box-shadow: var(--card-shadow);
+}
+.form { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; align-items: center; gap: 12px; }
+.row label { width: 96px; flex: none; font-size: 12.5px; font-weight: 600; color: var(--label-fg); }
+.row label span { display: block; }
+.input {
+  flex: 1; min-width: 0; height: var(--input-h);
+  display: flex; align-items: center; padding: 0 12px;
+  background: var(--input-bg); border: 1px solid var(--input-border);
+  border-radius: var(--radius); font-size: 13px; color: #1F2937;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.input.focus { border-color: var(--input-focus); box-shadow: 0 0 0 3px rgba(59,130,246,.12); }
+.btn {
+  flex: none; height: var(--input-h); padding: 0 18px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 600; border-radius: var(--btn-radius);
+  border: 1px solid transparent; cursor: pointer; white-space: nowrap;
+}
+.btn.primary { background: var(--primary-bg); color: var(--primary-fg); box-shadow: var(--primary-shadow); }
+.btn.ghost { background: var(--ghost-bg); color: var(--ghost-fg); border-color: var(--ghost-border); }
+.btn.sm { height: 32px; padding: 0 14px; font-size: 12.5px; }
+.btn.off { opacity: .45; }
+.summary { font-size: 12.5px; color: var(--accent); padding: 2px 2px 0; }
+.summary span { font-weight: 600; }
+
+.list { overflow: hidden; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+thead th {
+  background: var(--th-bg); color: var(--th-fg); font-weight: 700; text-align: left;
+  padding: 9px 12px; font-size: 11.5px; letter-spacing: .3px; white-space: nowrap;
+}
+tbody td { padding: 10px 12px; border-top: 1px solid var(--card-border); white-space: nowrap; }
+tbody tr:hover td { background: var(--row-hover); }
+tbody tr.new td { background: var(--row-new); }
+td.name span { font-weight: 600; color: #111827; }
+.st { display: inline-block; font-weight: 600; padding: 3px 0; border-radius: 999px; }
+.st.run { color: var(--ok-fg); background: var(--run-bg); }
+.st.ok  { color: var(--ok-fg); background: var(--ok-bg); }
+.st.fail { color: var(--fail-fg); background: var(--fail-bg); }
+.theme-b .st { padding: 3px 10px; }
+.bar { display: flex; align-items: center; gap: 8px; }
+.bar .track { width: 92px; height: 7px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.bar .fill { height: 100%; border-radius: 999px; background: var(--fill); }
+.bar .pct { font-size: 12px; color: #4B5563; }
+.actions { display: flex; align-items: center; gap: 10px; padding: 0 2px; }
+.actions .right { margin-left: auto; font-size: 12.5px; color: var(--label-fg); }
+.tools { font-size: 12.5px; color: var(--label-fg); padding: 0 2px; }
+.statusbar {
+  padding: 8px 16px; font-size: 12px; background: var(--statusbar-bg); color: var(--statusbar-fg);
+  border-top: 1px solid var(--card-border);
+}
+
+/* ===== 探测对话框 ===== */
+.dlg {
+  width: 100%; max-width: 820px; margin: 0 auto;
+  background: var(--win-bg); border-radius: var(--radius-lg);
+  box-shadow: 0 18px 44px rgba(15,23,42,.12); border: 1px solid var(--card-border);
+  overflow: hidden;
+}
+.dlg-head { padding: 14px 18px 6px; }
+.dlg-head .t { font-size: 14.5px; font-weight: 700; color: #111827; }
+.dlg-head .m { font-size: 12.5px; color: var(--label-fg); margin-top: 5px; }
+.dlg-note { margin: 0 18px 10px; font-size: 12px; color: var(--dialog-note); }
+.dlg-body { display: grid; grid-template-columns: 1.45fr 1fr; gap: 14px; padding: 0 18px 14px; }
+.dlg-box { border: 1px solid var(--card-border); border-radius: var(--radius); overflow: hidden; }
+.dlg-box .cap { padding: 8px 12px; font-size: 12px; font-weight: 700; color: var(--th-fg); background: var(--th-bg); }
+.dlg-box table { font-size: 12px; }
+.dlg-box tbody td { padding: 7px 12px; }
+.dlg-box tr.sel td { background: var(--row-new); }
+.dlg-box tr.sel td span { font-weight: 700; color: var(--accent-strong); }
+.subs { padding: 6px 0; max-height: 250px; overflow: hidden; }
+.subs .item { display: flex; align-items: center; gap: 9px; padding: 6px 12px; font-size: 12px; color: #374151; }
+.subs .item.on { background: var(--row-new); font-weight: 600; }
+.box { width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid var(--input-border); flex: none; }
+.box.on { background: var(--primary-bg); border-color: transparent; }
+.dlg-foot { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--card-border); background: var(--statusbar-bg); }
+.dlg-foot .sp { margin-left: auto; }
+
+/* ===== 设计参数 ===== */
+.tokens { width: 100%; max-width: 1060px; margin: 0 auto; padding: 16px 18px; }
+.tokens h3 { margin: 0 0 12px; font-size: 13px; font-weight: 700; color: var(--accent-strong); }
+.swatches { display: flex; flex-wrap: wrap; gap: 14px; }
+.sw { display: flex; align-items: center; gap: 9px; }
+.sw i { width: 30px; height: 30px; border-radius: 9px; border: 1px solid rgba(0,0,0,.08); display: block; }
+.sw .tx { font-size: 12px; color: #4B5563; line-height: 1.45; }
+.sw .tx b { display: block; color: #111827; font-size: 12px; }
+.keys { margin: 12px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: #4B5563; line-height: 1.9; }
+.keys li::before { content: "· "; color: var(--accent); font-weight: 700; }
+
+.foot { font-size: 12.5px; color: #6B7280; line-height: 1.8; text-align: center; padding-top: 8px; }
+.hide { display: none; }
+@media (max-width: 860px) {
+  .dlg-body { grid-template-columns: 1fr; }
+  .row label { width: 76px; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>MediaDownloader 界面设计稿</h1>
+  <span class="sub">两版可选 · 布局与功能保持不变</span>
+  <nav class="tabs">
+    <button class="tab on" data-filter="all">两版对比</button>
+    <button class="tab" data-filter="a">方案 A · 晴空蓝</button>
+    <button class="tab" data-filter="b">方案 B · 元气橙</button>
+  </nav>
+</header>
+
+<main class="wrap">
+  <div class="note">
+    <b>说明：</b>两版都保留现有全部功能与布局结构——地址栏 + 探测、文件名 + 开始下载、保存目录、已选格式提示、任务列表（最新任务置顶，状态列失败为红色、其余为黑色）、底部工具状态与状态栏。差别只在配色、圆角、按钮与进度条质感。选定后我会把它落到 wxWidgets 界面里。
+  </div>
+
+  <!-- ===== 方案 A ===== -->
+  <section class="theme theme-a" data-theme="a">
+    <div class="theme-head">
+      <h2>方案 A · 晴空蓝</h2>
+      <span class="badge">清爽 / 通用</span>
+    </div>
+    <p class="theme-desc">白底 + 天蓝到电光青的渐变主色，圆角克制（10px），输入框浅蓝底、按钮扁平带轻微投影。适合长时间使用，视觉噪音最低。</p>
+    <div class="stage">
+      <div class="canvas" id="stage-a"></div>
+      <div class="canvas" id="dlg-a"></div>
+      <div class="card tokens" id="tok-a"></div>
+    </div>
+  </section>
+
+  <!-- ===== 方案 B ===== -->
+  <section class="theme theme-b" data-theme="b">
+    <div class="theme-head">
+      <h2>方案 B · 元气橙</h2>
+      <span class="badge">活泼 / 有活力</span>
+    </div>
+    <p class="theme-desc">暖白底 + 珊瑚橙到琥珀黄的渐变主色，圆角更大（14px），按钮为胶囊形，状态列带浅色胶囊底（文字仍为黑色，失败为红色）。更年轻、更有辨识度。</p>
+    <div class="stage">
+      <div class="canvas" id="stage-b"></div>
+      <div class="canvas" id="dlg-b"></div>
+      <div class="card tokens" id="tok-b"></div>
+    </div>
+  </section>
+
+  <p class="foot">设计稿为静态示意，任务数据为示例；实际界面由 wxWidgets 绘制，渐变与投影会按原生控件能力近似实现。</p>
+</main>
+
+<script>
+/* ===== 渲染：主窗口 ===== */
+var LOGO = '<svg class="logo" viewBox="0 0 32 32"><defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">' +
+  '<stop offset="0" stop-color="#6D5BFF"/><stop offset="1" stop-color="#22D3EE"/></linearGradient></defs>' +
+  '<rect width="32" height="32" rx="8" fill="url(#g1)"/>' +
+  '<path d="M13 9.5v13l11-6.5z" fill="#D4FF4D"/></svg>';
+
+var ROWS = [
+  {name: "Nature’s Winter Warriors BBC Earth", status: "Downloading", cls: "run", pct: 42, size: "36.7 MiB / 87.2 MiB", speed: "3.2 MiB/s", eta: "00:16", pid: "8124", isNew: true},
+  {name: "S04E20.mp4", status: "Succeeded (with warnings)", cls: "ok", pct: 100, size: "1.2 GiB / 1.2 GiB", speed: "—", eta: "—", pid: "", isNew: false},
+  {name: "lecture-03.mp4", status: "Succeeded", cls: "ok", pct: 100, size: "512.0 MiB / 512.0 MiB", speed: "—", eta: "—", pid: "", isNew: false},
+  {name: "broken-link.mp4", status: "Failed", cls: "fail", pct: 0, size: "—", speed: "—", eta: "—", pid: "", isNew: false}
+];
+
+function rowsHtml() {
+  var out = "";
+  for (var i = 0; i < ROWS.length; i++) {
+    var r = ROWS[i];
+    out += '<tr class="' + (r.isNew ? "new" : "") + '">' +
+      '<td class="name"><span>' + r.name + '</span></td>' +
+      '<td><span class="st ' + r.cls + '">' + r.status + '</span></td>' +
+      '<td><div class="bar"><div class="track"><div class="fill" style="width:' + r.pct + '%"></div></div>' +
+      '<span class="pct">' + r.pct + '%</span></div></td>' +
+      '<td><span>' + r.size + '</span></td>' +
+      '<td><span>' + r.speed + '</span></td>' +
+      '<td><span>' + r.eta + '</span></td>' +
+      '<td><span>' + r.pid + '</span></td></tr>';
+  }
+  return out;
+}
+
+function windowHtml() {
+  return '' +
+  '<div class="win">' +
+    '<div class="titlebar">' + LOGO + '<span class="title">MediaDownloader</span>' +
+      '<span class="winbtns"><span>—</span><span>▢</span><span>✕</span></span></div>' +
+    '<div class="menubar"><span>Language ▾</span></div>' +
+    '<div class="body">' +
+      '<div class="card form">' +
+        '<div class="row"><label><span>Media URL</span></label>' +
+          '<div class="input focus"><span>https://www.youtube.com/watch?v=tRkuVSfhvGo</span></div>' +
+          '<div class="btn ghost"><span>Probe</span></div></div>' +
+        '<div class="row"><label><span>File Name</span></label>' +
+          '<div class="input"><span>Nature’s Winter Warriors BBC Earth</span></div>' +
+          '<div class="btn primary"><span>Start Download</span></div></div>' +
+        '<div class="row"><label><span>Save Directory</span></label>' +
+          '<div class="input"><span>D:\\Loki\\AI\\XiaoZhe-class\\项目知识讲解（40课时）</span></div>' +
+          '<div class="btn ghost"><span>Browse…</span></div></div>' +
+        '<div class="summary"><span>Selected format: 1080p H.264   |   Subtitles: en</span></div>' +
+      '</div>' +
+      '<div class="card list"><table>' +
+        '<thead><tr><th><span>File Name</span></th><th><span>Status</span></th><th><span>Progress</span></th>' +
+        '<th><span>Downloaded / Total</span></th><th><span>Speed</span></th><th><span>ETA</span></th><th><span>Process PID</span></th></tr></thead>' +
+        '<tbody>' + rowsHtml() + '</tbody></table></div>' +
+      '<div class="actions"><div class="btn ghost sm off"><span>Cancel Selected</span></div>' +
+        '<div class="btn ghost sm off"><span>View Error</span></div>' +
+        '<span class="right">Up to 2 concurrent downloads</span></div>' +
+      '<div class="tools"><span>yt-dlp ready (2026.11.23) | FFmpeg/FFprobe ready</span></div>' +
+    '</div>' +
+    '<div class="statusbar"><span>Only download media you are authorized to access and save.</span></div>' +
+  '</div>';
+}
+
+/* ===== 渲染：探测对话框 ===== */
+var FORMATS = [
+  ["1080p", "H.264", "25", "1.07 GiB", "137", "Merge audio", true],
+  ["1080p", "H.264", "25", "—", "96-21", "With audio", false],
+  ["1080p", "VP9", "25", "526.60 MiB", "248", "Merge audio", false],
+  ["1080p", "AV1", "25", "463.52 MiB", "399", "Merge audio", false],
+  ["720p", "H.264", "25", "367.12 MiB", "136", "Merge audio", false],
+  ["480p", "H.264", "25", "206.72 MiB", "135", "Merge audio", false],
+  ["360p", "H.264", "25", "115.45 MiB", "134", "Merge audio", false],
+  ["240p", "H.264", "25", "56.67 MiB", "133", "Merge audio", false]
+];
+var SUBS = [
+  ["en — English (auto)", true],
+  ["en-orig — English (Original) (auto)", false],
+  ["zh-Hans — Chinese (Simplified) (auto)", false],
+  ["zh-Hant — Chinese (Traditional) (auto)", false],
+  ["aa — Afar (auto)", false],
+  ["ab — Abkhazian (auto)", false],
+  ["af — Afrikaans (auto)", false],
+  ["ar — Arabic (auto)", false]
+];
+
+function dialogHtml() {
+  var f = "", s = "", i;
+  for (i = 0; i < FORMATS.length; i++) {
+    var r = FORMATS[i];
+    f += '<tr class="' + (r[6] ? "sel" : "") + '">' +
+      '<td><span>' + r[0] + '</span></td><td><span>' + r[1] + '</span></td><td><span>' + r[2] + '</span></td>' +
+      '<td><span>' + r[3] + '</span></td><td><span>' + r[4] + '</span></td><td><span>' + r[5] + '</span></td></tr>';
+  }
+  for (i = 0; i < SUBS.length; i++) {
+    s += '<div class="item ' + (SUBS[i][1] ? "on" : "") + '"><span class="box ' + (SUBS[i][1] ? "on" : "") + '"></span>' +
+      '<span>' + SUBS[i][0] + '</span></div>';
+  }
+  return '' +
+  '<div class="dlg">' +
+    '<div class="dlg-head"><div class="t"><span>Select Resolution and Subtitles</span></div>' +
+      '<div class="m"><span>Nature’s Winter Warriors | BBC Earth  ·  BBC Earth  ·  Duration 1:13:39  ·  Views 40282</span></div></div>' +
+    '<div class="dlg-note"><span>Showing the previous probe result (2026-12-09 21:10). Click "Re-probe" to refresh.</span></div>' +
+    '<div class="dlg-body">' +
+      '<div class="dlg-box"><div class="cap"><span>Video Formats</span></div><table>' +
+        '<thead><tr><th><span>Resolution</span></th><th><span>Codec</span></th><th><span>FPS</span></th>' +
+        '<th><span>Size</span></th><th><span>Format ID</span></th><th><span>Audio</span></th></tr></thead>' +
+        '<tbody>' + f + '</tbody></table></div>' +
+      '<div class="dlg-box"><div class="cap"><span>Subtitles (multi-select)</span></div>' +
+        '<div class="subs">' + s + '</div></div>' +
+    '</div>' +
+    '<div class="dlg-foot"><div class="btn ghost sm"><span>Re-probe</span></div>' +
+      '<span class="sp"></span>' +
+      '<div class="btn primary"><span>OK</span></div>' +
+      '<div class="btn ghost"><span>Cancel</span></div></div>' +
+  '</div>';
+}
+
+/* ===== 渲染：设计参数 ===== */
+function tokensHtml(list, keys) {
+  var sw = "", i;
+  for (i = 0; i < list.length; i++) {
+    sw += '<div class="sw"><i style="background:' + list[i][1] + '"></i>' +
+      '<div class="tx"><b>' + list[i][0] + '</b><span>' + list[i][2] + '</span></div></div>';
+  }
+  var ks = "";
+  for (i = 0; i < keys.length; i++) { ks += '<li>' + keys[i] + '</li>'; }
+  return '<h3>设计参数</h3><div class="swatches">' + sw + '</div><ul class="keys">' + ks + '</ul>';
+}
+
+var TOK_A = [
+  ["窗口底色", "#FFFFFF", "#FFFFFF"],
+  ["页面/卡片描边", "#E3ECFB", "#E3ECFB"],
+  ["输入框底", "#F6F9FF", "#F6F9FF"],
+  ["主色起点", "#3B82F6", "#3B82F6"],
+  ["主色终点", "#22D3EE", "#22D3EE"],
+  ["次要按钮底", "#EEF4FF", "#EEF4FF"],
+  ["表头底", "#F3F8FF", "#F3F8FF"],
+  ["失败文字", "#E5484D", "#E5484D"]
+];
+var KEYS_A = [
+  "圆角：输入框/按钮 10px，卡片 14px；按钮为矩形圆角，不做胶囊。",
+  "状态列：纯文字，下载中/成功为黑色 #111827，失败为红色 #E5484D。",
+  "进度条：7px 圆角轨道 #E8F0FE，填充为蓝→青渐变。",
+  "字体：Segoe UI / 微软雅黑，正文 13px，标签 12.5px 加粗。"
+];
+
+var TOK_B = [
+  ["窗口底色", "#FFFFFF", "#FFFFFF"],
+  ["页面/卡片描边", "#FFE4D0", "#FFE4D0"],
+  ["输入框底", "#FFFAF6", "#FFFAF6"],
+  ["主色起点", "#FF7A59", "#FF7A59"],
+  ["主色终点", "#FFB23F", "#FFB23F"],
+  ["次要按钮底", "#FFF1E8", "#FFF1E8"],
+  ["表头底", "#FFF5EC", "#FFF5EC"],
+  ["失败文字", "#D92D20", "#D92D20"]
+];
+var KEYS_B = [
+  "圆角：输入框 14px，卡片 18px；按钮为胶囊形（999px）。",
+  "状态列：带浅色胶囊底，下载中/成功文字仍为黑色 #111827，失败为红色 #D92D20 + 浅红底。",
+  "进度条：7px 圆角轨道 #FFEEDD，填充为珊瑚橙→琥珀黄渐变。",
+  "字体：Segoe UI / 微软雅黑，正文 13px，标签 12.5px 加粗。"
+];
+
+document.getElementById("stage-a").innerHTML = windowHtml();
+document.getElementById("stage-b").innerHTML = windowHtml();
+document.getElementById("dlg-a").innerHTML = dialogHtml();
+document.getElementById("dlg-b").innerHTML = dialogHtml();
+document.getElementById("tok-a").innerHTML = tokensHtml(TOK_A, KEYS_A);
+document.getElementById("tok-b").innerHTML = tokensHtml(TOK_B, KEYS_B);
+
+/* ===== 切换 ===== */
+var tabs = document.querySelectorAll(".tab");
+var themes = document.querySelectorAll(".theme");
+for (var t = 0; t < tabs.length; t++) {
+  tabs[t].addEventListener("click", function () {
+    var f = this.getAttribute("data-filter");
+    for (var k = 0; k < tabs.length; k++) { tabs[k].classList.toggle("on", tabs[k] === this); }
+    for (var j = 0; j < themes.length; j++) {
+      var show = (f === "all") || (themes[j].getAttribute("data-theme") === f);
+      themes[j].classList.toggle("hide", !show);
+    }
+  });
+}
+</script>
+</body>
+</html>

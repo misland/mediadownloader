@@ -1,68 +1,72 @@
-# Prerequisites
-*.d
-
-# Compiled Object files
-*.slo
-*.lo
-*.o
-*.obj
-
-# Precompiled Headers
-*.gch
-*.pch
-
-# Linker files
-*.ilk
-
-# Debugger Files
-*.pdb
-
-# Compiled Dynamic libraries
-*.so
-*.dylib
-*.dll
-*.so.*
-
-# Fortran module files
-*.mod
-*.smod
-
-# Compiled Static libraries
-*.lai
-*.la
-*.a
-*.lib
-
-# Executables
-*.exe
-*.out
-*.app
-
-# Build directories
-[Bb]uild/
-[Bb]uild-*/
+# ---- 构建目录与打包产物 ----
+build/
+build-*/
 cmake-build-*/
-
-# CMake generated files
+dist/
+_CPack_Packages/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
+CPackConfig.cmake
+CPackSourceConfig.cmake
 Makefile
 install_manifest.txt
 compile_commands.json
-
-# Temporary files
-*.tmp
-*.log
-*.bak
-*.swp
-
-# vcpkg
 vcpkg_installed/
 
-# debug information files
+# ---- 编译 / 链接产物 ----
+*.obj
+*.o
+*.lo
+*.slo
+*.gch
+*.pch
+*.ilk
+*.pdb
 *.dwo
+*.d
+*.lib
+*.a
+*.la
+*.lai
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.out
+*.app
+*.mod
+*.smod
 
-# test output & cache
+# ---- 测试产物 ----
 Testing/
-.cache/
+md_tests.exe
+*.testlog
+
+# ---- 运行时文件 ----
+config.ini
+probe-cache.json
+logs/
+*.log
+
+# ---- 外部工具与依赖包（体积大，不入库，按 README 自行下载）----
+yt-dlp.exe
+ffmpeg.exe
+ffprobe.exe
+ffplay.exe
+*.7z
+third_party/*.zip
+third_party/wxWidgets-*/
+
+# ---- IDE / 编辑器 / 系统 ----
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.swp
+*.bak
+*.tmp
+.DS_Store
+Thumbs.db
