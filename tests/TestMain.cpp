@@ -5,12 +5,14 @@
 void RunProgressParserTests();
 void RunDownloadManagerTests();
 void RunProbeTests();
+void RunEditPlanTests();
 
 int main() {
     try {
         RunProgressParserTests();
         RunDownloadManagerTests();
         RunProbeTests();
+        RunEditPlanTests();
         std::cout << "All MediaDownloader core tests passed.\n";
         return 0;
     } catch (const std::exception& exception) {

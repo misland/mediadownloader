@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(MediaDownloader VERSION 0.0.1 LANGUAGES CXX)
+project(MediaDownloader VERSION 0.0.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 option(MD_FETCH_WXWIDGETS "Download and statically build wxWidgets when it is not installed" ON)
 option(MD_BUILD_TESTS "Build core tests" ON)
 
-find_package(wxWidgets 3.2 QUIET COMPONENTS core base)
+find_package(wxWidgets 3.2 QUIET COMPONENTS core base media)
 if(wxWidgets_FOUND)
     include(${wxWidgets_USE_FILE})
     set(MD_WX_LIBRARIES ${wxWidgets_LIBRARIES})
@@ -33,7 +33,7 @@ elseif(MD_FETCH_WXWIDGETS)
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     )
     FetchContent_MakeAvailable(wxWidgets)
-    set(MD_WX_LIBRARIES wx::core wx::base)
+    set(MD_WX_LIBRARIES wx::core wx::base wx::media)
 else()
     message(FATAL_ERROR "wxWidgets 3.2+ is required. Install it or configure with -DMD_FETCH_WXWIDGETS=ON.")
 endif()
@@ -43,8 +43,10 @@ set(MD_CORE_SOURCES
     src/AppLogger.cpp
     src/DownloadManager.cpp
     src/DownloadTask.cpp
+    src/EditPlan.cpp
     src/I18n.cpp
     src/JsonValue.cpp
+    src/MediaProbe.cpp
     src/NetworkOptions.cpp
     src/ProcessCapture.cpp
     src/ProcessUtils.cpp
@@ -72,7 +74,9 @@ add_executable(MediaDownloader WIN32
     src/main.cpp
     src/MainFrame.cpp
     src/ProbeDialog.cpp
+    src/TimelinePanel.cpp
     src/UiTheme.cpp
+    src/VideoEditorDialog.cpp
     resources/app.rc
 )
 # 资源脚本内的图标路径按相对于 resources 目录解析
@@ -99,6 +103,7 @@ if(MD_BUILD_TESTS)
         tests/ProgressParserTests.cpp
         tests/DownloadManagerTests.cpp
         tests/ProbeTests.cpp
+        tests/EditPlanTests.cpp
         tests/TestMain.cpp
     )
     target_link_libraries(md_tests PRIVATE md_core)

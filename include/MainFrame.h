@@ -81,6 +81,10 @@ private:
     void OnBrowse(wxCommandEvent&);
     void OnCancel(wxCommandEvent&);
     void OnShowError(wxCommandEvent&);
+    void OnTaskActivated(wxListEvent& event);
+    void OnOpenVideoEditor(wxCommandEvent& event);
+    bool ResolveEditableSource(std::uint64_t taskId, std::filesystem::path& source);
+    void OpenVideoEditor(const std::filesystem::path& source);
     void OnTaskUpdate(wxThreadEvent& event);
     void OnTimer(wxTimerEvent&);
     void OnClose(wxCloseEvent& event);

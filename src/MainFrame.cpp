@@ -1,10 +1,14 @@
 #include "MainFrame.h"
 
+#include "EditPlan.h"
 #include "I18n.h"
+#include "MediaProbe.h"
 #include "ProbeDialog.h"
+#include "VideoEditorDialog.h"
 
 #include <wx/datetime.h>
 #include <wx/dirdlg.h>
+#include <wx/filedlg.h>
 #include <wx/iconbndl.h>
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
@@ -14,12 +18,14 @@
 #include <array>
 #include <ctime>
 #include <fstream>
+#include <system_error>
 
 namespace md {
 namespace {
 
 constexpr int kLanguageChineseId = wxID_HIGHEST + 100;
 constexpr int kLanguageEnglishId = wxID_HIGHEST + 101;
+constexpr int kVideoEditorMenuId = wxID_HIGHEST + 110;
 
 wxString Text(std::string_view value) {
     return I18n::Text(value);
@@ -126,11 +132,15 @@ MainFrame::MainFrame(const std::filesystem::path& executablePath)
     languageMenu->AppendRadioItem(kLanguageChineseId, wxString::FromUTF8("简体中文"));
     languageMenu->AppendRadioItem(kLanguageEnglishId, "English");
     languageMenu->Check(I18n::GetLanguage() == UiLanguage::English ? kLanguageEnglishId : kLanguageChineseId, true);
+    auto* editorMenu = new wxMenu;
+    editorMenu->Append(kVideoEditorMenuId, Text("打开视频裁剪窗口…"));
     auto* menuBar = new wxMenuBar;
     menuBar->Append(languageMenu, Text("语言(&L)"));
+    menuBar->Append(editorMenu, Text("视频裁剪(&V)"));
     SetMenuBar(menuBar);
     Bind(wxEVT_MENU, &MainFrame::OnLanguage, this, kLanguageChineseId);
     Bind(wxEVT_MENU, &MainFrame::OnLanguage, this, kLanguageEnglishId);
+    Bind(wxEVT_MENU, &MainFrame::OnOpenVideoEditor, this, kVideoEditorMenuId);
 
     BuildUi();
     manager_.SetEventSink([this](const DownloadTaskSnapshot& snapshot) {
@@ -144,7 +154,7 @@ MainFrame::MainFrame(const std::filesystem::path& executablePath)
     Bind(mdEVT_TASK_UPDATE, &MainFrame::OnTaskUpdate, this);
     Bind(mdEVT_PROBE_DONE, &MainFrame::OnProbeDone, this);
     timer_.Start(250);
-    logger_.Info("MediaDownloader v0.0.1 启动。日志目录：" + logger_.GetLogDirectory().u8string());
+    logger_.Info("MediaDownloader v0.0.2 启动。日志目录：" + logger_.GetLogDirectory().u8string());
     CheckTools();
 }
 
@@ -288,6 +298,7 @@ void MainFrame::BuildUi() {
     fileNameText_->Bind(wxEVT_TEXT_ENTER, &MainFrame::OnStart, this);
     taskList_->Bind(wxEVT_LIST_ITEM_SELECTED, &MainFrame::OnListSelection, this);
     taskList_->Bind(wxEVT_LIST_ITEM_DESELECTED, &MainFrame::OnListSelection, this);
+    taskList_->Bind(wxEVT_LIST_ITEM_ACTIVATED, &MainFrame::OnTaskActivated, this);
     Bind(wxEVT_TIMER, &MainFrame::OnTimer, this);
     Bind(wxEVT_CLOSE_WINDOW, &MainFrame::OnClose, this);
     if (!GetStatusBar()) {
@@ -319,7 +330,15 @@ void MainFrame::ApplyTranslations() {
         column.SetText(Text(columns[index]));
         taskList_->SetColumn(static_cast<long>(index), column);
     }
-    GetMenuBar()->SetMenuLabel(0, Text("语言(&L)"));
+    if (auto* menuBar = GetMenuBar(); menuBar != nullptr) {
+        if (menuBar->GetMenuCount() > 0) {
+            menuBar->SetMenuLabel(0, Text("语言(&L)"));
+        }
+        if (menuBar->GetMenuCount() > 1) {
+            menuBar->SetMenuLabel(1, Text("视频裁剪(&V)"));
+        }
+        menuBar->SetLabel(kVideoEditorMenuId, Text("打开视频裁剪窗口…"));
+    }
     GetStatusBar()->SetStatusText(Text("仅下载你有权访问和保存的媒体内容。"));
     CheckTools(false);
     UpdateSelectionLabel();
@@ -708,6 +727,93 @@ void MainFrame::OnShowError(wxCommandEvent&) {
     const bool isError = !task->errorMessage.empty();
     wxMessageBox(message, Text(isError ? "任务失败原因" : "任务警告"),
                  wxOK | (isError ? wxICON_ERROR : wxICON_WARNING), this);
+}
+
+bool MainFrame::ResolveEditableSource(std::uint64_t taskId, std::filesystem::path& source) {
+    const auto task = manager_.GetTask(taskId);
+    if (!task) {
+        return false;
+    }
+    if (!IsTerminalStatus(task->status)) {
+        wxMessageBox(Text("任务尚未结束，请等待下载完成后再裁剪。"), Text("视频裁剪"),
+                     wxOK | wxICON_INFORMATION, this);
+        return false;
+    }
+    if (task->outputFilePath.empty()) {
+        wxMessageBox(Text("该任务没有可编辑的文件。"), Text("视频裁剪"),
+                     wxOK | wxICON_INFORMATION, this);
+        return false;
+    }
+    std::error_code error;
+    std::filesystem::path candidate = std::filesystem::u8path(task->outputFilePath);
+    if (!std::filesystem::is_regular_file(candidate, error)) {
+        // 任务记录的文件不在了：按“保存目录 + 解析出的文件名”再试一次。
+        std::filesystem::path fallback;
+        if (!task->saveDirectory.empty() && !task->resolvedFileName.empty()) {
+            fallback = std::filesystem::u8path(task->saveDirectory) /
+                       std::filesystem::u8path(task->resolvedFileName + ".mp4");
+        }
+        if (fallback.empty() || !std::filesystem::is_regular_file(fallback, error)) {
+            logger_.Warning("视频裁剪：文件不存在 " + task->outputFilePath);
+            wxMessageBox(Text("文件不存在：") + "\n" + FromUtf8(task->outputFilePath), Text("视频裁剪"),
+                         wxOK | wxICON_WARNING, this);
+            return false;
+        }
+        candidate = fallback;
+    }
+    source = candidate;
+    return true;
+}
+
+void MainFrame::OpenVideoEditor(const std::filesystem::path& source) {
+    if (!IsSupportedEditSource(source)) {
+        wxMessageBox(Text("目前仅支持 mp4 格式的视频文件。"), Text("视频裁剪"),
+                     wxOK | wxICON_INFORMATION, this);
+        return;
+    }
+    if (!tools_.HasFfprobe()) {
+        wxMessageBox(Text("未找到 ffprobe.exe，无法读取视频信息。"), Text("视频裁剪"),
+                     wxOK | wxICON_WARNING, this);
+        return;
+    }
+    const MediaInfo info = ProbeMediaFile(tools_.ffprobe, source);
+    if (!info.ok) {
+        logger_.Error("读取视频信息失败：" + source.u8string() + "；" + info.errorMessage);
+        wxMessageBox(Text(info.errorMessage), Text("无法打开视频编辑窗口"), wxOK | wxICON_ERROR, this);
+        return;
+    }
+    logger_.Info("打开视频裁剪窗口：" + source.u8string() + "，时长 " + FormatTimeLabel(info.duration) + "。");
+    VideoEditorDialog dialog(this, source, info, tools_, &logger_);
+    dialog.ShowModal();
+}
+
+void MainFrame::OnTaskActivated(wxListEvent&) {
+    const auto selected = GetSelectedTaskId();
+    if (!selected) {
+        return;
+    }
+    std::filesystem::path source;
+    if (ResolveEditableSource(*selected, source)) {
+        OpenVideoEditor(source);
+    }
+}
+
+void MainFrame::OnOpenVideoEditor(wxCommandEvent&) {
+    const auto selected = GetSelectedTaskId();
+    if (selected) {
+        std::filesystem::path source;
+        if (ResolveEditableSource(*selected, source)) {
+            OpenVideoEditor(source);
+        }
+        return;
+    }
+    // 菜单进入且没有选中任务：让用户自己挑一个 mp4 文件。
+    wxFileDialog dialog(this, Text("选择要裁剪的 MP4 视频"), directoryText_->GetValue(), wxString(),
+                        Text("MP4 视频 (*.mp4)|*.mp4"), wxFD_OPEN | wxFD_FILE_MUST_EXIST);
+    if (dialog.ShowModal() != wxID_OK) {
+        return;
+    }
+    OpenVideoEditor(std::filesystem::u8path(ToUtf8(dialog.GetPath())));
 }
 
 void MainFrame::OnTaskUpdate(wxThreadEvent& event) {

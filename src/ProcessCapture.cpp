@@ -78,6 +78,9 @@ CaptureResult RunProcessCapture(
         SetInformationJobObject(jobHandle, JobObjectExtendedLimitInformation, &jobInfo, sizeof(jobInfo));
     }
 
+    // 注意：CreateProcessW 指定了 lpApplicationName 时，命令行的第一个词会成为子进程的 argv[0]。
+    // 因此调用方需要把可执行文件路径放在 arguments 的第一位（YtDlpRunner / MediaProbe / 视频裁剪都这样做），
+    // 否则首个参数会被当成程序名吞掉。
     std::wstring commandLine;
     for (const auto& argument : arguments) {
         if (!commandLine.empty()) {

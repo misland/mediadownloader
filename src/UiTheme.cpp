@@ -433,6 +433,7 @@ ThemedList::ThemedList(wxWindow* parent, int id)
     Bind(wxEVT_PAINT, &ThemedList::OnPaint, this);
     Bind(wxEVT_ERASE_BACKGROUND, &ThemedList::OnEraseBackground, this);
     Bind(wxEVT_LEFT_DOWN, &ThemedList::OnLeftDown, this);
+    Bind(wxEVT_LEFT_DCLICK, &ThemedList::OnLeftDClick, this);
     Bind(wxEVT_MOTION, &ThemedList::OnMotion, this);
     Bind(wxEVT_LEAVE_WINDOW, &ThemedList::OnLeave, this);
     Bind(wxEVT_KEY_DOWN, &ThemedList::OnKeyDown, this);
@@ -664,6 +665,16 @@ void ThemedList::OnSize(wxSizeEvent& event) {
 void ThemedList::OnLeftDown(wxMouseEvent& event) {
     SetFocus();
     Select(RowAt(event.GetY()), true);
+    event.Skip();
+}
+
+void ThemedList::OnLeftDClick(wxMouseEvent& event) {
+    SetFocus();
+    const long row = RowAt(event.GetY());
+    if (row >= 0) {
+        Select(row, true);
+        EmitListEvent(wxEVT_LIST_ITEM_ACTIVATED, row);
+    }
     event.Skip();
 }
 
