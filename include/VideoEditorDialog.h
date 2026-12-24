@@ -11,7 +11,9 @@
 #include "UiTheme.h"
 
 #include <wx/dialog.h>
+#ifndef MD_NO_WXMEDIA
 #include <wx/mediactrl.h>
+#endif
 #include <wx/stattext.h>
 #include <wx/timer.h>
 
@@ -76,8 +78,12 @@ private:
     ToolPaths tools_;
     AppLogger* logger_{nullptr};
 
+#ifndef MD_NO_WXMEDIA
     wxMediaCtrl* media_{nullptr};
+#endif
     bool playbackAvailable_{false};
+    // 播放后端缺失时只弹一次安装提示。
+    bool playbackWarningShown_{false};
     // 媒体控件在“停止”状态下定位不会出画面：定位后先静音播放、下一拍暂停，
     // 让画面停在被点击的那一帧。
     bool primePending_{false};

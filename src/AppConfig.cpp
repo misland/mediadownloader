@@ -47,6 +47,13 @@ std::filesystem::path FallbackConfigDirectory() {
     if (const char* localAppData = std::getenv("LOCALAPPDATA")) {
         return std::filesystem::u8path(localAppData) / "MediaDownloader";
     }
+#else
+    if (const char* configHome = std::getenv("XDG_CONFIG_HOME"); configHome != nullptr && *configHome != '\0') {
+        return std::filesystem::u8path(configHome) / "MediaDownloader";
+    }
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        return std::filesystem::u8path(home) / ".config" / "MediaDownloader";
+    }
 #endif
     return std::filesystem::temp_directory_path() / "MediaDownloader";
 }
@@ -58,6 +65,28 @@ std::filesystem::path DefaultSaveDirectory(const std::filesystem::path& fallback
         if (std::filesystem::is_directory(downloads, ec)) {
             return downloads;
         }
+    }
+#else
+    const char* home = std::getenv("HOME");
+    if (home != nullptr && *home != '\0') {
+        std::error_code ec;
+        // 优先用 XDG_DOWNLOAD_DIR（可能是 "$HOME/下载" 这类本地化目录）。
+        if (const char* downloadDir = std::getenv("XDG_DOWNLOAD_DIR"); downloadDir != nullptr && *downloadDir != '\0') {
+            std::string value(downloadDir);
+            const std::string token = "$HOME";
+            if (value.rfind(token, 0) == 0) {
+                value = std::string(home) + value.substr(token.size());
+            }
+            const auto candidate = std::filesystem::u8path(value);
+            if (std::filesystem::is_directory(candidate, ec)) {
+                return candidate;
+            }
+        }
+        const auto downloads = std::filesystem::u8path(home) / "Downloads";
+        if (std::filesystem::is_directory(downloads, ec)) {
+            return downloads;
+        }
+        return std::filesystem::u8path(home);
     }
 #endif
     return fallback;

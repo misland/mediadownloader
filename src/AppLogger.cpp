@@ -43,6 +43,13 @@ std::filesystem::path FallbackDirectory() {
     if (const char* localAppData = std::getenv("LOCALAPPDATA")) {
         return std::filesystem::u8path(localAppData) / "MediaDownloader" / "logs";
     }
+#else
+    if (const char* stateHome = std::getenv("XDG_STATE_HOME"); stateHome != nullptr && *stateHome != '\0') {
+        return std::filesystem::u8path(stateHome) / "MediaDownloader" / "logs";
+    }
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        return std::filesystem::u8path(home) / ".local" / "state" / "MediaDownloader" / "logs";
+    }
 #endif
     return std::filesystem::temp_directory_path() / "MediaDownloader" / "logs";
 }

@@ -10,6 +10,7 @@
 #include <wx/dirdlg.h>
 #include <wx/filedlg.h>
 #include <wx/iconbndl.h>
+#include <wx/image.h>
 #include <wx/msgdlg.h>
 #include <wx/sizer.h>
 #include <wx/utils.h>
@@ -120,7 +121,8 @@ MainFrame::MainFrame(const std::filesystem::path& executablePath)
       config_(executablePath.parent_path()),
       probeCache_(config_.GetConfigPath().parent_path() / "probe-cache.json",
                   AppConfig::FallbackDirectory() / "probe-cache.json"),
-      tools_(ToolLocator::LocateInDirectory(executablePath.parent_path())),
+      // Locate() 在程序目录找不到工具时会退回 PATH（仅非 Windows 平台），方便 Linux 上的系统级安装。
+      tools_(ToolLocator::Locate()),
       manager_(tools_, &logger_),
       timer_(this) {
     I18n::SetLanguageCode(config_.GetLanguage());
@@ -174,6 +176,31 @@ void MainFrame::ApplyAppIcon() {
         wxIcon icon("APP_ICON", wxBITMAP_TYPE_ICO_RESOURCE, size, size);
         if (icon.IsOk()) {
             icons.AddIcon(icon);
+        }
+    }
+    if (icons.GetIconCount() > 0) {
+        SetIcons(icons);
+    }
+#else
+    // 非 Windows 没有资源脚本：从程序目录或安装目录读取 PNG 图标。
+    wxInitAllImageHandlers();
+    const auto directory = ToolLocator::GetExecutablePath().parent_path();
+    const std::filesystem::path candidates[] = {
+        directory / "icons" / "app-256.png",
+        directory / "app-256.png",
+        directory / ".." / "share" / "mediadownloader" / "app-256.png",
+        directory / ".." / ".." / "resources" / "icons" / "app-256.png",
+    };
+    wxIconBundle icons;
+    for (const auto& candidate : candidates) {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(candidate, ec)) {
+            continue;
+        }
+        wxIcon icon(wxString::FromUTF8(candidate.u8string().c_str()), wxBITMAP_TYPE_PNG);
+        if (icon.IsOk()) {
+            icons.AddIcon(icon);
+            break;
         }
     }
     if (icons.GetIconCount() > 0) {

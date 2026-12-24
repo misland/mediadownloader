@@ -13,6 +13,15 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char** environ;
 #endif
 
 namespace md {
@@ -23,6 +32,13 @@ void CloseHandleChecked(HANDLE& handle) {
     if (handle && handle != INVALID_HANDLE_VALUE) {
         CloseHandle(handle);
         handle = nullptr;
+    }
+}
+#else
+void CloseFd(int& fd) {
+    if (fd >= 0) {
+        close(fd);
+        fd = -1;
     }
 }
 #endif
@@ -46,6 +62,10 @@ struct YtDlpRunner::Impl {
     HANDLE jobHandle{nullptr};
     HANDLE stdoutRead{nullptr};
     HANDLE stderrRead{nullptr};
+#else
+    int stdoutFd{-1};
+    int stderrFd{-1};
+    pid_t pid{-1};
 #endif
 };
 
@@ -71,12 +91,37 @@ YtDlpRunner::~YtDlpRunner() {
 }
 
 bool YtDlpRunner::Start(std::string& errorMessage) {
-#ifdef _WIN32
     if (!tools_.HasYtDlp()) {
         errorMessage = "未找到应用程序根目录下的 yt-dlp.exe。";
         return false;
     }
 
+    // 参数列表两个平台共用：第一个元素是可执行文件路径（子进程的 argv[0]）。
+    std::vector<std::string> arguments{
+        tools_.ytDlp.u8string(),
+        "--ignore-config",
+        "--no-overwrites",
+        "--newline",
+        // yt-dlp disables progress for non-interactive stdout unless explicitly enabled.
+        "--progress",
+        "--progress-template",
+        "download:__MD_PROGRESS__%(progress.status)s|%(progress.downloaded_bytes)s|"
+        "%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
+        "--print",
+        "after_move:__MD_FILE__%(filepath)s",
+        "-P",
+        saveDirectory_.u8string(),
+        "-o",
+        outputBaseName_ + ".%(ext)s",
+    };
+    if (tools_.HasFfmpeg()) {
+        arguments.push_back("--ffmpeg-location");
+        arguments.push_back(tools_.FfmpegDirectory().u8string());
+    }
+    arguments.insert(arguments.end(), extraArguments_.begin(), extraArguments_.end());
+    arguments.push_back(url_);
+
+#ifdef _WIN32
     SECURITY_ATTRIBUTES security{};
     security.nLength = sizeof(security);
     security.bInheritHandle = TRUE;
@@ -121,30 +166,6 @@ bool YtDlpRunner::Start(std::string& errorMessage) {
         CloseHandleChecked(stderrWrite);
         return false;
     }
-
-    std::vector<std::string> arguments{
-        tools_.ytDlp.u8string(),
-        "--ignore-config",
-        "--no-overwrites",
-        "--newline",
-        // yt-dlp disables progress for non-interactive stdout unless explicitly enabled.
-        "--progress",
-        "--progress-template",
-        "download:__MD_PROGRESS__%(progress.status)s|%(progress.downloaded_bytes)s|"
-        "%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
-        "--print",
-        "after_move:__MD_FILE__%(filepath)s",
-        "-P",
-        saveDirectory_.u8string(),
-        "-o",
-        outputBaseName_ + ".%(ext)s",
-    };
-    if (tools_.HasFfmpeg()) {
-        arguments.push_back("--ffmpeg-location");
-        arguments.push_back(tools_.FfmpegDirectory().u8string());
-    }
-    arguments.insert(arguments.end(), extraArguments_.begin(), extraArguments_.end());
-    arguments.push_back(url_);
 
     std::wstring commandLine;
     for (const auto& argument : arguments) {
@@ -210,8 +231,132 @@ bool YtDlpRunner::Start(std::string& errorMessage) {
     }
     return true;
 #else
-    errorMessage = "当前构建仅实现了 Windows 进程后端。";
-    return false;
+    // POSIX：fork + execve，结构与 Windows 分支一致（两个读线程 + 一个等待线程）。
+    int stdoutPipe[2] = {-1, -1};
+    int stderrPipe[2] = {-1, -1};
+    int statusPipe[2] = {-1, -1};
+    auto closeAll = [&] {
+        close(stdoutPipe[0]);
+        close(stdoutPipe[1]);
+        close(stderrPipe[0]);
+        close(stderrPipe[1]);
+        close(statusPipe[0]);
+        close(statusPipe[1]);
+        stdoutPipe[0] = stdoutPipe[1] = -1;
+        stderrPipe[0] = stderrPipe[1] = -1;
+        statusPipe[0] = statusPipe[1] = -1;
+    };
+    if (pipe(stdoutPipe) != 0 || pipe(stderrPipe) != 0 || pipe(statusPipe) != 0) {
+        errorMessage = std::string("创建管道失败：") + std::strerror(errno);
+        closeAll();
+        return false;
+    }
+    // 状态管道写端带 CLOEXEC：execve 成功后自动关闭，父进程读到 EOF 即表示启动成功。
+    fcntl(statusPipe[1], F_SETFD, FD_CLOEXEC);
+
+    std::vector<char*> argv;
+    argv.reserve(arguments.size() + 1);
+    for (auto& value : arguments) {
+        argv.push_back(value.data());
+    }
+    argv.push_back(nullptr);
+
+    // 子进程环境：继承当前环境，并强制 Python 输出 UTF-8（与 Windows 分支一致）。
+    std::vector<std::string> envStorage;
+    for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
+        if (std::strncmp(*entry, "PYTHONIOENCODING=", 17) == 0 ||
+            std::strncmp(*entry, "PYTHONUTF8=", 11) == 0) {
+            continue;
+        }
+        envStorage.emplace_back(*entry);
+    }
+    envStorage.emplace_back("PYTHONIOENCODING=utf-8");
+    envStorage.emplace_back("PYTHONUTF8=1");
+    std::vector<char*> envp;
+    envp.reserve(envStorage.size() + 1);
+    for (auto& value : envStorage) {
+        envp.push_back(value.data());
+    }
+    envp.push_back(nullptr);
+
+    const std::string executablePath = tools_.ytDlp.u8string();
+    const std::string workingDirectoryPath = tools_.applicationDirectory.u8string();
+
+    const pid_t pid = fork();
+    if (pid < 0) {
+        errorMessage = std::string("启动 yt-dlp 失败：") + std::strerror(errno);
+        closeAll();
+        return false;
+    }
+    if (pid == 0) {
+        // 子进程：放进独立进程组，取消任务时可以连同 ffmpeg 等孙进程一起终止。
+        // 这里只能调用异步信号安全的函数。
+        setpgid(0, 0);
+        dup2(stdoutPipe[1], STDOUT_FILENO);
+        dup2(stderrPipe[1], STDERR_FILENO);
+        close(stdoutPipe[0]);
+        close(stdoutPipe[1]);
+        close(stderrPipe[0]);
+        close(stderrPipe[1]);
+        close(statusPipe[0]);
+        if (!workingDirectoryPath.empty() && chdir(workingDirectoryPath.c_str()) != 0) {
+            const int code = errno;
+            const ssize_t ignored = write(statusPipe[1], &code, sizeof(code));
+            (void)ignored;
+            _exit(127);
+        }
+        execve(executablePath.c_str(), argv.data(), envp.data());
+        const int code = errno;
+        const ssize_t ignored = write(statusPipe[1], &code, sizeof(code));
+        (void)ignored;
+        _exit(127);
+    }
+
+    close(stdoutPipe[1]);
+    stdoutPipe[1] = -1;
+    close(stderrPipe[1]);
+    stderrPipe[1] = -1;
+    close(statusPipe[1]);
+    statusPipe[1] = -1;
+
+    int execError = 0;
+    ssize_t statusRead = 0;
+    while (true) {
+        statusRead = read(statusPipe[0], &execError, sizeof(execError));
+        if (statusRead >= 0 || errno != EINTR) {
+            break;
+        }
+    }
+    close(statusPipe[0]);
+    statusPipe[0] = -1;
+
+    if (statusRead != 0) {
+        errorMessage = std::string("启动 yt-dlp 失败：") +
+                       std::strerror(execError != 0 ? execError : ENOENT);
+        int status = 0;
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
+        close(stdoutPipe[0]);
+        close(stderrPipe[0]);
+        return false;
+    }
+
+    impl_->stdoutFd = stdoutPipe[0];
+    impl_->stderrFd = stderrPipe[0];
+    impl_->pid = pid;
+    processId_.store(static_cast<std::uint32_t>(pid));
+
+    try {
+        impl_->stdoutThread = std::thread(&YtDlpRunner::ReadStdout, this);
+        impl_->stderrThread = std::thread(&YtDlpRunner::ReadStderr, this);
+        impl_->waitThread = std::thread(&YtDlpRunner::WaitForProcess, this);
+    } catch (const std::exception& exception) {
+        Terminate();
+        Join();
+        errorMessage = std::string("创建进程监控线程失败：") + exception.what();
+        return false;
+    }
+    return true;
 #endif
 }
 
@@ -228,6 +373,25 @@ void YtDlpRunner::ReadStdout() {
             callbacks_.onActivity();
         }
         ConsumeStdout(std::string(buffer, read));
+    }
+#else
+    char buffer[8192];
+    while (true) {
+        const ssize_t read = ::read(impl_->stdoutFd, buffer, sizeof(buffer));
+        if (read > 0) {
+            if (callbacks_.onActivity) {
+                callbacks_.onActivity();
+            }
+            ConsumeStdout(std::string(buffer, static_cast<size_t>(read)));
+            continue;
+        }
+        if (read == 0) {
+            break;
+        }
+        if (errno == EINTR) {
+            continue;
+        }
+        break;
     }
 #endif
 }
@@ -259,6 +423,35 @@ void YtDlpRunner::ReadStderr() {
                 callbacks_.onPostProcessing();
             }
         });
+    }
+#else
+    ProgressParser lineParser;
+    char buffer[4096];
+    while (true) {
+        const ssize_t read = ::read(impl_->stderrFd, buffer, sizeof(buffer));
+        if (read > 0) {
+            if (callbacks_.onActivity) {
+                callbacks_.onActivity();
+            }
+            const std::string chunk(buffer, static_cast<size_t>(read));
+            AppendStderr(chunk);
+            lineParser.Consume(chunk, [&](const std::string& line) {
+                if (!line.empty() && callbacks_.onLog) {
+                    callbacks_.onLog(line, true);
+                }
+                if (ContainsPostProcessingMarker(line) && callbacks_.onPostProcessing) {
+                    callbacks_.onPostProcessing();
+                }
+            });
+            continue;
+        }
+        if (read == 0) {
+            break;
+        }
+        if (errno == EINTR) {
+            continue;
+        }
+        break;
     }
 #endif
 }
@@ -309,10 +502,28 @@ std::string YtDlpRunner::GetRecentStderr() const {
 }
 
 void YtDlpRunner::WaitForProcess() {
+    int exitCode = 1;
 #ifdef _WIN32
     WaitForSingleObject(impl_->processHandle, INFINITE);
-    DWORD exitCode = 1;
-    GetExitCodeProcess(impl_->processHandle, &exitCode);
+    DWORD code = 1;
+    GetExitCodeProcess(impl_->processHandle, &code);
+    exitCode = static_cast<int>(code);
+#else
+    int status = 0;
+    while (true) {
+        const pid_t waited = waitpid(impl_->pid, &status, 0);
+        if (waited == impl_->pid) {
+            break;
+        }
+        if (waited < 0 && errno != EINTR) {
+            break;
+        }
+    }
+    if (WIFEXITED(status)) {
+        exitCode = WEXITSTATUS(status);
+    } else if (WIFSIGNALED(status)) {
+        exitCode = 128 + WTERMSIG(status);
+    }
 #endif
     if (impl_->stdoutThread.joinable()) {
         impl_->stdoutThread.join();
@@ -340,13 +551,13 @@ void YtDlpRunner::WaitForProcess() {
     CloseHandleChecked(impl_->stderrRead);
     CloseHandleChecked(impl_->processHandle);
     CloseHandleChecked(impl_->jobHandle);
+#else
+    CloseFd(impl_->stdoutFd);
+    CloseFd(impl_->stderrFd);
+    impl_->pid = -1;
 #endif
     if (callbacks_.onExit) {
-#ifdef _WIN32
-        callbacks_.onExit(static_cast<int>(exitCode), GetRecentStderr());
-#else
-        callbacks_.onExit(-1, GetRecentStderr());
-#endif
+        callbacks_.onExit(exitCode, GetRecentStderr());
     }
     finished_.store(true);
 }
@@ -357,6 +568,11 @@ void YtDlpRunner::Terminate() {
         TerminateJobObject(impl_->jobHandle, 1);
     } else if (impl_->processHandle) {
         TerminateProcess(impl_->processHandle, 1);
+    }
+#else
+    if (impl_->pid > 0) {
+        // 子进程自成进程组，连同 ffmpeg 等孙进程一起终止。
+        killpg(impl_->pid, SIGKILL);
     }
 #endif
 }
@@ -376,6 +592,10 @@ void YtDlpRunner::Join() {
     CloseHandleChecked(impl_->stderrRead);
     CloseHandleChecked(impl_->processHandle);
     CloseHandleChecked(impl_->jobHandle);
+#else
+    CloseFd(impl_->stdoutFd);
+    CloseFd(impl_->stderrFd);
+    // pid 由等待线程在 waitpid 成功后清零；这里不改，避免把 -1 传给 waitpid/killpg。
 #endif
 }
 

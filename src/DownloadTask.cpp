@@ -10,27 +10,36 @@
 namespace md {
 namespace {
 
-std::wstring LowerWide(std::wstring value) {
+// native() 在 Windows 上是 wstring，在 POSIX 上是 string；这里按平台取对应类型。
+using NativeString = std::filesystem::path::string_type;
+
+NativeString FoldForComparison(NativeString value) {
+#ifdef _WIN32
     std::transform(value.begin(), value.end(), value.begin(), [](wchar_t c) {
         return static_cast<wchar_t>(std::towlower(c));
     });
+#else
+    // POSIX 文件系统区分大小写，按原样比较即可。
+    (void)value;
+#endif
     return value;
 }
 
-std::wstring DirectoryKey(const std::filesystem::path& directory) {
+NativeString DirectoryKey(const std::filesystem::path& directory) {
     std::error_code ec;
     auto absolute = std::filesystem::absolute(directory, ec);
     if (ec) {
         absolute = directory;
     }
-    return LowerWide(absolute.lexically_normal().native());
+    return FoldForComparison(absolute.lexically_normal().native());
 }
 
-bool BaseNameExistsOnDisk(const std::filesystem::path& directory, const std::wstring& candidate) {
+bool BaseNameExistsOnDisk(const std::filesystem::path& directory, const NativeString& candidate) {
     std::error_code ec;
-    const std::wstring prefix = LowerWide(candidate) + L".";
+    const NativeString prefix =
+        FoldForComparison(candidate) + static_cast<NativeString::value_type>('.');
     for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
-        const auto fileName = LowerWide(it->path().filename().native());
+        const auto fileName = FoldForComparison(it->path().filename().native());
         if (fileName.compare(0, prefix.size(), prefix) == 0) {
             return true;
         }
@@ -145,13 +154,12 @@ std::string SelectAvailableBaseName(
     const std::string& requestedBaseName,
     const std::vector<DownloadTaskSnapshot>& reservedTasks) {
     const auto directoryKey = DirectoryKey(saveDirectory);
-    const auto requestedWide = std::filesystem::u8path(requestedBaseName).native();
 
     for (int suffix = 0;; ++suffix) {
         const std::string candidate = suffix == 0
             ? requestedBaseName
             : requestedBaseName + "-" + std::to_string(suffix);
-        const auto candidateWide = LowerWide(std::filesystem::u8path(candidate).native());
+        const auto candidateNative = FoldForComparison(std::filesystem::u8path(candidate).native());
 
         bool reserved = false;
         for (const auto& task : reservedTasks) {
@@ -159,13 +167,13 @@ std::string SelectAvailableBaseName(
                 continue;
             }
             const auto& occupied = task.resolvedFileName.empty() ? task.requestedFileName : task.resolvedFileName;
-            if (LowerWide(std::filesystem::u8path(occupied).native()) == candidateWide) {
+            if (FoldForComparison(std::filesystem::u8path(occupied).native()) == candidateNative) {
                 reserved = true;
                 break;
             }
         }
 
-        if (!reserved && !BaseNameExistsOnDisk(saveDirectory, requestedWide.empty() ? candidateWide : std::filesystem::u8path(candidate).native())) {
+        if (!reserved && !BaseNameExistsOnDisk(saveDirectory, std::filesystem::u8path(candidate).native())) {
             return candidate;
         }
     }

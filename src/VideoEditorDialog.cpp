@@ -144,11 +144,16 @@ void VideoEditorDialog::BuildUi() {
     playbackHint_->SetForegroundColour(ui::Fail());
     playbackHint_->Hide();
     mediaSizer->Add(playbackHint_, 0, wxALL, FromDIP(10));
-    if (CreateMediaControl(mediaCard)) {
+    const bool mediaCreated = CreateMediaControl(mediaCard);
+    if (mediaCreated) {
         playbackAvailable_ = true;
+#ifndef MD_NO_WXMEDIA
         mediaSizer->Add(media_, 1, wxEXPAND | wxALL, FromDIP(8));
+#endif
     } else {
-#ifdef __WXMSW__
+#ifdef MD_NO_WXMEDIA
+        playbackHint_->SetLabel(Text("当前构建的 wxWidgets 不含 media 组件，无法预览；仍可打标记并裁剪。"));
+#elif defined(__WXMSW__)
         playbackHint_->SetLabel(Text("系统缺少 Windows Media Player 组件，无法预览；仍可打标记并裁剪。"));
 #else
         playbackHint_->SetLabel(Text("未检测到可用的媒体后端，无法预览；请安装 GStreamer 相关插件（含 libav）。仍可打标记并裁剪。"));
@@ -226,6 +231,7 @@ void VideoEditorDialog::BuildUi() {
 // 让画面停在当前定位的那一帧：媒体控件“停止”时定位不出画面，
 // 所以先静音播放、下一拍由定时器暂停，暂停后再补一次定位。
 void VideoEditorDialog::PrimeFramePreview(double seconds) {
+#ifndef MD_NO_WXMEDIA
     if (!playbackAvailable_ || media_ == nullptr) {
         return;
     }
@@ -235,6 +241,9 @@ void VideoEditorDialog::PrimeFramePreview(double seconds) {
     media_->SetVolume(0);
     media_->Play();
     primePending_ = true;
+#else
+    (void)seconds;
+#endif
 }
 
 void VideoEditorDialog::CancelPrime() {
@@ -243,16 +252,30 @@ void VideoEditorDialog::CancelPrime() {
     }
     primePending_ = false;
     primeIsInitial_ = false;
+#ifndef MD_NO_WXMEDIA
     if (media_ != nullptr) {
         media_->SetVolume(primeVolume_);
     }
+#endif
 }
 
 // 先试 WMP10（能放 mp4），失败再退回默认后端顺序（Linux 上是 GStreamer）。
 bool VideoEditorDialog::CreateMediaControl(wxWindow* parent) {
+#ifdef MD_NO_WXMEDIA
+    (void)parent;
+    if (logger_ != nullptr) {
+        logger_->Warning("当前构建的 wxWidgets 不含 media 组件，视频预览不可用：" + source_.u8string());
+    }
+    return false;
+#else
     const wxSize size(FromDIP(640), FromDIP(360));
     const wxString file = FromUtf8(source_.u8string());
+#ifdef __WXMSW__
     const wxString backends[] = {wxMEDIABACKEND_WMP10, wxString()};
+#else
+    // 非 Windows 只有 GStreamer 后端；指定 WMP10 只会白白多失败一次。
+    const wxString backends[] = {wxString()};
+#endif
     for (const auto& backend : backends) {
         auto* control = new wxMediaCtrl();
         bool created = false;
@@ -275,6 +298,7 @@ bool VideoEditorDialog::CreateMediaControl(wxWindow* parent) {
         logger_->Warning("视频编辑窗口无法创建可用的播放后端：" + source_.u8string());
     }
     return false;
+#endif
 }
 
 void VideoEditorDialog::RefreshSegmentViews() {
@@ -339,6 +363,7 @@ void VideoEditorDialog::OnTimelineClick(TimelineClickEvent& event) {
         return;
     }
     const double seconds = std::clamp(event.GetSeconds(), 0.0, info_.duration);
+#ifndef MD_NO_WXMEDIA
     if (playbackAvailable_ && media_ != nullptr) {
         media_->Seek(static_cast<wxFileOffset>(seconds * 1000.0));
         if (media_->GetState() != wxMEDIASTATE_PLAYING) {
@@ -346,6 +371,7 @@ void VideoEditorDialog::OnTimelineClick(TimelineClickEvent& event) {
             PrimeFramePreview(seconds);
         }
     }
+#endif
     timeline_->SetPlayhead(seconds);
 
     switch (tracker_.Click(seconds)) {
@@ -370,6 +396,7 @@ void VideoEditorDialog::OnSegmentSelection(wxListEvent&) {
 }
 
 void VideoEditorDialog::OnPlayPause(wxCommandEvent&) {
+#ifndef MD_NO_WXMEDIA
     if (!playbackAvailable_ || media_ == nullptr) {
         return;
     }
@@ -379,15 +406,18 @@ void VideoEditorDialog::OnPlayPause(wxCommandEvent&) {
     } else {
         media_->Play();
     }
+#endif
 }
 
 void VideoEditorDialog::OnStop(wxCommandEvent&) {
+#ifndef MD_NO_WXMEDIA
     if (!playbackAvailable_ || media_ == nullptr) {
         return;
     }
     CancelPrime();
     media_->Stop();
     timeline_->SetPlayhead(0.0);
+#endif
 }
 
 void VideoEditorDialog::OnRemoveSegment(wxCommandEvent&) {
@@ -427,9 +457,11 @@ void VideoEditorDialog::StartTrim() {
                      wxOK | wxICON_WARNING, this);
         return;
     }
+#ifndef MD_NO_WXMEDIA
     if (playbackAvailable_ && media_ != nullptr && media_->GetState() == wxMEDIASTATE_PLAYING) {
         media_->Pause();
     }
+#endif
     if (trimThread_.joinable()) {
         trimThread_.join();
     }
@@ -602,6 +634,23 @@ void VideoEditorDialog::OnCloseButton(wxCommandEvent&) {
 }
 
 void VideoEditorDialog::OnTimer(wxTimerEvent&) {
+    if (!playbackAvailable_ && !playbackWarningShown_ && IsShown()) {
+        // 播放后端缺失：窗口显示后弹一次安装提示（Windows 上保留内联提示，不再打扰）。
+        playbackWarningShown_ = true;
+#ifndef __WXMSW__
+#ifdef MD_NO_WXMEDIA
+        const wxString message =
+            Text("当前构建的 wxWidgets 不含 media 组件，无法预览；请安装 wxWidgets 的 media 开发包后重新构建。仍可打标记并裁剪。");
+#else
+        wxString message =
+            Text("未检测到可用的媒体后端，无法预览；请安装 GStreamer 相关插件（含 libav）。仍可打标记并裁剪。");
+        message += "\n\nDebian/Ubuntu: sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-good\n";
+        message += "Fedora: sudo dnf install gstreamer1-plugins-good gstreamer1-libav";
+#endif
+        wxMessageBox(message, Text("视频裁剪"), wxOK | wxICON_WARNING, this);
+#endif
+    }
+#ifndef MD_NO_WXMEDIA
     if (playbackAvailable_ && media_ != nullptr) {
         if (initialPrimePending_ && IsShown() && !primePending_) {
             // 刚打开时媒体控件可能还没准备好，最多试三次把首帧画面顶出来。
@@ -641,6 +690,7 @@ void VideoEditorDialog::OnTimer(wxTimerEvent&) {
             playButton_->SetLabel(wanted);
         }
     }
+#endif
 
     if (busy_.load()) {
         int index = 0;

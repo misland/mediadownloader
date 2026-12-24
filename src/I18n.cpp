@@ -167,6 +167,12 @@ const std::unordered_map<std::string, std::string>& EnglishCatalog() {
         {"未检测到可用的媒体后端，无法预览；请安装 GStreamer 相关插件（含 libav）。仍可打标记并裁剪。",
          "No usable media backend was found, so preview is unavailable; install the GStreamer "
          "plugins (including libav). Marking and trimming still work."},
+        {"当前构建的 wxWidgets 不含 media 组件，无法预览；仍可打标记并裁剪。",
+         "This build of wxWidgets has no media component, so preview is unavailable; "
+         "marking and trimming still work."},
+        {"当前构建的 wxWidgets 不含 media 组件，无法预览；请安装 wxWidgets 的 media 开发包后重新构建。仍可打标记并裁剪。",
+         "This build of wxWidgets has no media component, so preview is unavailable; install the "
+         "wxWidgets media development package and rebuild. Marking and trimming still work."},
         {"播放", "Play"},
         {"暂停", "Pause"},
         {"停止", "Stop"},
@@ -268,6 +274,14 @@ wxString I18n::Text(std::string_view utf8Text) {
             }
         }
     }
+#ifndef _WIN32
+    // 非 Windows 平台上工具与主程序都不带 .exe 后缀：界面文案里的 .exe 统一去掉，
+    // 免得提示里的文件名与实际文件名对不上。
+    for (size_t position = result.find(".exe"); position != std::string::npos;
+         position = result.find(".exe", position)) {
+        result.erase(position, 4);
+    }
+#endif
     return FromUtf8OrLocal(result);
 }
 

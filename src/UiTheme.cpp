@@ -26,7 +26,10 @@ wxColour Mix(const wxColour& from, const wxColour& to, double ratio) {
 
 wxFont MakeFont(double pointSize, bool bold) {
     wxFont font = wxFontInfo(pointSize).Family(wxFONTFAMILY_SWISS).Bold(bold);
+#ifdef _WIN32
     font.SetFaceName("Microsoft YaHei UI");
+#endif
+    // 非 Windows 平台保留系统默认无衬线字体（中文显示取决于系统是否装了 CJK 字体）。
     return font;
 }
 
